@@ -13,15 +13,7 @@ RUN npm run lint && npm run build
 
 
 # Stage 2: Serve using Nginx
-FROM nginxinc/nginx-unprivileged:stable-alpine
-
-USER root
-
-RUN apk update && \
-    apk upgrade && \
-    rm -rf /var/cache/apk/*
-
-USER 101
+FROM nginx/nginx-unprivileged:stable-alpine
 
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 
