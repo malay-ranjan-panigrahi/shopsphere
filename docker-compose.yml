@@ -1,0 +1,127 @@
+services:
+
+  # -------------------------
+  # PostgreSQL Database
+  # -------------------------
+  db:
+
+    image: postgres:16-alpine
+
+    container_name: shopsphere-postgres
+
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Missing POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Missing POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:?Missing POSTGRES_DB}
+
+    ports:
+      - "127.0.0.1:5432:5432"
+
+    volumes:
+      - shopsphere_postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"'
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+    networks:
+      - shopsphere-net
+
+
+  # -------------------------
+  # FastAPI Backend
+  # -------------------------
+  backend:
+
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+
+    container_name: shopsphere-backend
+
+    restart: unless-stopped
+
+    env_file:
+      - ./backend/.env
+
+    environment:
+      DATABASE_URL: ${DATABASE_URL_DOCKER:?Missing DATABASE_URL_DOCKER}
+
+    ports:
+      - "127.0.0.1:8000:8000"
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+
+    networks:
+      - shopsphere-net
+
+
+  # -------------------------
+  # React Frontend + Nginx
+  # -------------------------
+  frontend:
+
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+
+    container_name: shopsphere-frontend
+
+    restart: unless-stopped
+
+    ports:
+      - "5173:8080"
+
+    depends_on:
+      backend:
+        condition: service_healthy
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1
+      interval: 20s
+      timeout: 5s
+      retries: 3
+
+    networks:
+      - shopsphere-net
+
+
+# -------------------------
+# Persistent Storage
+# -------------------------
+volumes:
+
+  shopsphere_postgres_data:
+    external: true
+    name: shopsphere_postgres_data
+
+
+# -------------------------
+# Internal Network
+# -------------------------
+networks:
+
+  shopsphere-net:
+    driver: bridge
