@@ -79,6 +79,7 @@ pipeline {
                         -w /app \
                         -e DATABASE_URL="postgresql+psycopg2://shopsphere_user:ci_password@db:5432/shopsphere_test_db" \
                         -e SECRET_KEY="ci-only-test-secret-not-for-production" \
+                        -e PYTHONPATH=/app \
                         -e PYTHONDONTWRITEBYTECODE=1 \
                         python:3.12-slim \
                         sh -c "pip install --no-cache-dir -r requirements.txt && alembic upgrade head && pytest -q -p no:cacheprovider"
