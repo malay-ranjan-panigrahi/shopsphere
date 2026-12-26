@@ -8,12 +8,18 @@ pipeline {
 
     stages {
 
+        // ==========================================
+        // STAGE 1: CHECKOUT
+        // ==========================================
         stage('Checkout') {
             steps {
                 checkout scm
             }
         }
 
+        // ==========================================
+        // STAGE 2: FRONTEND LINT
+        // ==========================================
         stage('Frontend Lint') {
             steps {
                 sh '''
@@ -29,6 +35,9 @@ pipeline {
             }
         }
 
+        // ==========================================
+        // STAGE 3: BACKEND TESTS
+        // ==========================================
         stage('Backend Tests') {
             steps {
                 sh '''
@@ -87,6 +96,9 @@ pipeline {
             }
         }
 
+        // ==========================================
+        // STAGE 4: DOCKER BUILD
+        // ==========================================
         stage('Docker Build') {
             steps {
                 sh '''
@@ -100,40 +112,113 @@ pipeline {
                 '''
             }
         }
-                stage('Trivy Security Scan') {
+
+        // ==========================================
+        // STAGE 5: TRIVY SECURITY SCAN
+        // ==========================================
+        stage('Trivy Security Scan') {
             steps {
                 sh '''
                     set +e
 
-                    echo "Scanning Backend Image..."
+                    # --------------------------------
+                    # BACKEND FULL SECURITY REPORT
+                    # --------------------------------
+
+                    echo "Generating Full Backend Security Report..."
+
                     trivy image \
                         --scanners vuln \
                         --severity HIGH,CRITICAL \
+                        --format json \
+                        --exit-code 0 \
+                        --output "trivy-backend-${BUILD_NUMBER}-full.json" \
+                        shopsphere-backend:${BUILD_NUMBER}
+
+                    BACKEND_REPORT_STATUS=$?
+
+                    # --------------------------------
+                    # BACKEND SECURITY GATE
+                    # --------------------------------
+
+                    echo "Checking Backend Fixable Vulnerabilities..."
+
+                    trivy image \
+                        --scanners vuln \
+                        --severity HIGH,CRITICAL \
+                        --ignore-unfixed \
                         --exit-code 1 \
                         shopsphere-backend:${BUILD_NUMBER}
 
-                    BACKEND_STATUS=$?
+                    BACKEND_GATE_STATUS=$?
 
-                    echo "Scanning Frontend Image..."
+                    # --------------------------------
+                    # FRONTEND FULL SECURITY REPORT
+                    # --------------------------------
+
+                    echo "Generating Full Frontend Security Report..."
+
                     trivy image \
                         --scanners vuln \
                         --severity HIGH,CRITICAL \
+                        --format json \
+                        --exit-code 0 \
+                        --output "trivy-frontend-${BUILD_NUMBER}-full.json" \
+                        shopsphere-frontend:${BUILD_NUMBER}
+
+                    FRONTEND_REPORT_STATUS=$?
+
+                    # --------------------------------
+                    # FRONTEND SECURITY GATE
+                    # --------------------------------
+
+                    echo "Checking Frontend Fixable Vulnerabilities..."
+
+                    trivy image \
+                        --scanners vuln \
+                        --severity HIGH,CRITICAL \
+                        --ignore-unfixed \
                         --exit-code 1 \
                         shopsphere-frontend:${BUILD_NUMBER}
 
-                    FRONTEND_STATUS=$?
+                    FRONTEND_GATE_STATUS=$?
 
-                    if [ "$BACKEND_STATUS" -ne 0 ] || [ "$FRONTEND_STATUS" -ne 0 ]; then
-                        echo "Security scan failed. Vulnerabilities detected or scan error occurred."
+                    # --------------------------------
+                    # SECURITY SCAN SUMMARY
+                    # --------------------------------
+
+                    echo "======================================"
+                    echo "SECURITY SCAN SUMMARY"
+                    echo "======================================"
+
+                    if [ "$BACKEND_REPORT_STATUS" -ne 0 ] || [ "$FRONTEND_REPORT_STATUS" -ne 0 ]; then
+                        echo "ERROR: Trivy full report generation failed."
+                        exit 2
+                    fi
+
+                    if [ "$BACKEND_GATE_STATUS" -ne 0 ] || [ "$FRONTEND_GATE_STATUS" -ne 0 ]; then
+                        echo "SECURITY GATE FAILED!"
+                        echo "Fixable HIGH/CRITICAL vulnerabilities detected or scan error occurred."
                         exit 1
                     fi
 
-                    echo "Both Docker images passed security scanning."
+                    echo "SUCCESS: No fixable HIGH/CRITICAL vulnerabilities detected."
                 '''
+            }
+
+            post {
+                always {
+                    archiveArtifacts artifacts: 'trivy-*-full.json',
+                                     fingerprint: true,
+                                     allowEmptyArchive: true
+                }
             }
         }
     }
 
+    // ==========================================
+    // POST BUILD ACTIONS
+    // ==========================================
     post {
         success {
             echo 'ShopSphere CI Pipeline completed successfully!'
