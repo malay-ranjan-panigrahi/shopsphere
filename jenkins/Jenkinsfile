@@ -1,0 +1,113 @@
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+    }
+
+    stages {
+
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Frontend Lint') {
+            steps {
+                sh '''
+                    docker run --rm \
+                    --user "$(id -u):$(id -g)" \
+                    -e HOME=/tmp \
+                    -e npm_config_cache=/tmp/.npm \
+                    -v "$WORKSPACE/frontend:/app" \
+                    -w /app \
+                    node:22-alpine \
+                    sh -c "npm ci && npm run lint"
+                '''
+            }
+        }
+
+        stage('Backend Tests') {
+            steps {
+                sh '''
+                    set -eu
+
+                    NETWORK="shopsphere-ci-${BUILD_NUMBER}"
+                    DB_CONTAINER="shopsphere-ci-db-${BUILD_NUMBER}"
+
+                    cleanup() {
+                        docker rm -f "$DB_CONTAINER" >/dev/null 2>&1 || true
+                        docker network rm "$NETWORK" >/dev/null 2>&1 || true
+                    }
+
+                    trap cleanup EXIT
+
+                    docker network create "$NETWORK"
+
+                    docker run -d \
+                        --name "$DB_CONTAINER" \
+                        --network "$NETWORK" \
+                        --network-alias db \
+                        -e POSTGRES_USER=shopsphere_user \
+                        -e POSTGRES_PASSWORD=ci_password \
+                        -e POSTGRES_DB=shopsphere_test_db \
+                        postgres:16-alpine
+
+                    READY=0
+
+                    for i in $(seq 1 30); do
+                        if docker exec "$DB_CONTAINER" \
+                            pg_isready -U shopsphere_user -d shopsphere_test_db
+                        then
+                            READY=1
+                            break
+                        fi
+
+                        sleep 2
+                    done
+
+                    if [ "$READY" -ne 1 ]; then
+                        docker logs "$DB_CONTAINER"
+                        exit 1
+                    fi
+
+                    docker run --rm \
+                        --network "$NETWORK" \
+                        -v "$WORKSPACE/backend:/app:ro" \
+                        -w /app \
+                        -e DATABASE_URL="postgresql://shopsphere_user:ci_password@db:5432/shopsphere_test_db" \
+                        -e SECRET_KEY="ci-only-test-secret-not-for-production" \
+                        -e PYTHONDONTWRITEBYTECODE=1 \
+                        python:3.12-slim \
+                        sh -c "pip install --no-cache-dir -r requirements.txt && alembic upgrade head && pytest -q -p no:cacheprovider"
+                '''
+            }
+        }
+
+        stage('Docker Build') {
+            steps {
+                sh '''
+                    docker build \
+                        -t shopsphere-backend:${BUILD_NUMBER} \
+                        ./backend
+
+                    docker build \
+                        -t shopsphere-frontend:${BUILD_NUMBER} \
+                        ./frontend
+                '''
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'ShopSphere CI Pipeline completed successfully!'
+        }
+
+        failure {
+            echo 'ShopSphere CI Pipeline failed. Check the stage logs.'
+        }
+    }
+}
