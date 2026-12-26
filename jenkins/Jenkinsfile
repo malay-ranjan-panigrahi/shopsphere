@@ -100,6 +100,38 @@ pipeline {
                 '''
             }
         }
+                stage('Trivy Security Scan') {
+            steps {
+                sh '''
+                    set +e
+
+                    echo "Scanning Backend Image..."
+                    trivy image \
+                        --scanners vuln \
+                        --severity HIGH,CRITICAL \
+                        --exit-code 1 \
+                        shopsphere-backend:${BUILD_NUMBER}
+
+                    BACKEND_STATUS=$?
+
+                    echo "Scanning Frontend Image..."
+                    trivy image \
+                        --scanners vuln \
+                        --severity HIGH,CRITICAL \
+                        --exit-code 1 \
+                        shopsphere-frontend:${BUILD_NUMBER}
+
+                    FRONTEND_STATUS=$?
+
+                    if [ "$BACKEND_STATUS" -ne 0 ] || [ "$FRONTEND_STATUS" -ne 0 ]; then
+                        echo "Security scan failed. Vulnerabilities detected or scan error occurred."
+                        exit 1
+                    fi
+
+                    echo "Both Docker images passed security scanning."
+                '''
+            }
+        }
     }
 
     post {
