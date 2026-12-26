@@ -6,6 +6,21 @@ pipeline {
         disableConcurrentBuilds()
     }
 
+    // ==========================================
+    // GLOBAL ENVIRONMENT VARIABLES
+    // ==========================================
+    environment {
+        AWS_DEFAULT_REGION = 'us-east-1'
+
+        ECR_REGISTRY = 'public.ecr.aws/y3w0h4r5'
+
+        BACKEND_REPOSITORY = 'shopsphere-backend'
+        FRONTEND_REPOSITORY = 'shopsphere-frontend'
+
+        AWS_CLI = '/usr/local/bin/aws'
+        DOCKER_CLI = '/usr/bin/docker'
+    }
+
     stages {
 
         // ==========================================
@@ -121,9 +136,7 @@ pipeline {
                 sh '''
                     set +e
 
-                    # --------------------------------
-                    # BACKEND FULL SECURITY REPORT
-                    # --------------------------------
+                    # Backend Full Security Report
 
                     echo "Generating Full Backend Security Report..."
 
@@ -137,9 +150,7 @@ pipeline {
 
                     BACKEND_REPORT_STATUS=$?
 
-                    # --------------------------------
-                    # BACKEND SECURITY GATE
-                    # --------------------------------
+                    # Backend Security Gate
 
                     echo "Checking Backend Fixable Vulnerabilities..."
 
@@ -152,9 +163,7 @@ pipeline {
 
                     BACKEND_GATE_STATUS=$?
 
-                    # --------------------------------
-                    # FRONTEND FULL SECURITY REPORT
-                    # --------------------------------
+                    # Frontend Full Security Report
 
                     echo "Generating Full Frontend Security Report..."
 
@@ -168,9 +177,7 @@ pipeline {
 
                     FRONTEND_REPORT_STATUS=$?
 
-                    # --------------------------------
-                    # FRONTEND SECURITY GATE
-                    # --------------------------------
+                    # Frontend Security Gate
 
                     echo "Checking Frontend Fixable Vulnerabilities..."
 
@@ -183,9 +190,7 @@ pipeline {
 
                     FRONTEND_GATE_STATUS=$?
 
-                    # --------------------------------
-                    # SECURITY SCAN SUMMARY
-                    # --------------------------------
+                    # Security Scan Summary
 
                     echo "======================================"
                     echo "SECURITY SCAN SUMMARY"
@@ -214,6 +219,90 @@ pipeline {
                 }
             }
         }
+
+        // ==========================================
+        // STAGE 6: PUSH IMAGES TO ECR PUBLIC
+        // ==========================================
+        stage('Push to ECR Public') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'aws-ecr-public',
+                        usernameVariable: 'AWS_ACCESS_KEY_ID',
+                        passwordVariable: 'AWS_SECRET_ACCESS_KEY'
+                    )
+                ]) {
+                    sh '''
+                        set -eu
+
+                        # Temporary Docker credential configuration
+
+                        DOCKER_CONFIG=$(mktemp -d)
+                        export DOCKER_CONFIG
+
+                        trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+
+                        echo "======================================"
+                        echo "AWS ECR PUBLIC AUTHENTICATION"
+                        echo "======================================"
+
+                        # Generate ECR authentication token
+
+                        ECR_PASSWORD=$("$AWS_CLI" ecr-public get-login-password \
+                            --region "$AWS_DEFAULT_REGION")
+
+                        # Docker login
+
+                        printf '%s' "$ECR_PASSWORD" | "$DOCKER_CLI" login \
+                            --username AWS \
+                            --password-stdin public.ecr.aws
+
+                        unset ECR_PASSWORD
+
+                        # Image names
+
+                        BACKEND_IMAGE="${ECR_REGISTRY}/${BACKEND_REPOSITORY}:${BUILD_NUMBER}"
+
+                        FRONTEND_IMAGE="${ECR_REGISTRY}/${FRONTEND_REPOSITORY}:${BUILD_NUMBER}"
+
+                        # Tag Backend Image
+
+                        echo "Tagging Backend Image..."
+
+                        "$DOCKER_CLI" tag \
+                            "shopsphere-backend:${BUILD_NUMBER}" \
+                            "$BACKEND_IMAGE"
+
+                        # Tag Frontend Image
+
+                        echo "Tagging Frontend Image..."
+
+                        "$DOCKER_CLI" tag \
+                            "shopsphere-frontend:${BUILD_NUMBER}" \
+                            "$FRONTEND_IMAGE"
+
+                        # Push Backend Image
+
+                        echo "Pushing Backend Image to ECR Public..."
+
+                        "$DOCKER_CLI" push "$BACKEND_IMAGE"
+
+                        # Push Frontend Image
+
+                        echo "Pushing Frontend Image to ECR Public..."
+
+                        "$DOCKER_CLI" push "$FRONTEND_IMAGE"
+
+                        echo "======================================"
+                        echo "ECR PUBLIC PUSH COMPLETED"
+                        echo "======================================"
+
+                        echo "Backend: $BACKEND_IMAGE"
+                        echo "Frontend: $FRONTEND_IMAGE"
+                    '''
+                }
+            }
+        }
     }
 
     // ==========================================
@@ -221,11 +310,12 @@ pipeline {
     // ==========================================
     post {
         success {
-            echo 'ShopSphere CI Pipeline completed successfully!'
+            echo 'ShopSphere CI/CD Pipeline completed successfully!'
+            echo 'Docker images pushed to Amazon ECR Public.'
         }
 
         failure {
-            echo 'ShopSphere CI Pipeline failed. Check the stage logs.'
+            echo 'ShopSphere CI/CD Pipeline failed. Check the stage logs.'
         }
     }
 }
