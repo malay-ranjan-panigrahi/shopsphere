@@ -1,15 +1,17 @@
 pipeline {
-    // Run the pipeline on any Jenkins agent that has Docker, AWS CLI, Trivy, Git, and Python 3.
+    // Run this pipeline on the Jenkins agent with Docker, AWS CLI, Trivy, and Git available.
     agent any
 
     options {
-        // Add timestamps to console output so stage execution can be traced during troubleshooting.
+        // Do not perform Jenkins' automatic checkout because Stage 1 performs the checkout explicitly.
+        skipDefaultCheckout(true)
+        // Add timestamps to make slow stages easy to identify in the console log.
         timestamps()
-        // Prevent two builds from updating the same GitOps branch at the same time.
+        // Prevent overlapping builds from writing different image tags to the same GitOps branch.
         disableConcurrentBuilds()
     }
 
-    // Centralize values reused by the ECR push and GitOps update stages.
+    // Keep shared registry and repository settings in one place.
     environment {
         AWS_DEFAULT_REGION = 'us-east-1'
         ECR_REGISTRY = 'public.ecr.aws/y3w0h4r5'
@@ -22,21 +24,29 @@ pipeline {
     }
 
     stages {
-        // Stage 1: Check out the application source code that triggered this build.
+        // Stage 1: Check out the application source code once.
         stage('Checkout') {
             steps {
                 checkout scm
             }
         }
 
-        // Stage 2: Run frontend linting in a disposable Node container to avoid requiring Node on the Jenkins agent.
+        // Stage 2: Run frontend linting and keep npm's download cache between builds.
         stage('Frontend Lint') {
             steps {
                 sh '''
+                    set -eu
+
+                    # Store npm downloads under Jenkins' home so later builds can reuse them.
+                    NPM_CACHE="$HOME/.cache/shopsphere/npm"
+                    mkdir -p "$NPM_CACHE"
+
+                    # Use the same Jenkins user ID inside the container so the cache remains writable.
                     docker run --rm \
                         --user "$(id -u):$(id -g)" \
                         -e HOME=/tmp \
                         -e npm_config_cache=/tmp/.npm \
+                        -v "$NPM_CACHE:/tmp/.npm" \
                         -v "$WORKSPACE/frontend:/app" \
                         -w /app \
                         node:22-alpine \
@@ -45,27 +55,27 @@ pipeline {
             }
         }
 
-        // Stage 3: Start an isolated PostgreSQL container, run migrations and backend tests, then remove the test resources.
+        // Stage 3: Run backend migrations and tests against a temporary PostgreSQL database.
         stage('Backend Tests') {
             steps {
                 sh '''
                     set -eu
 
-                    # Use build-specific names so this test database cannot collide with another build.
+                    # Give temporary Docker resources unique names for this build.
                     NETWORK="shopsphere-ci-${BUILD_NUMBER}"
                     DB_CONTAINER="shopsphere-ci-db-${BUILD_NUMBER}"
 
-                    # Always remove the temporary database and network, including when a test fails.
+                    # Remove the test database and network even when a command or test fails.
                     cleanup() {
                         docker rm -f "$DB_CONTAINER" >/dev/null 2>&1 || true
                         docker network rm "$NETWORK" >/dev/null 2>&1 || true
                     }
                     trap cleanup EXIT
 
-                    # Create a private Docker network for the test database and test runner.
+                    # Create an isolated network for the database and test container.
                     docker network create "$NETWORK"
 
-                    # Start PostgreSQL with test-only credentials; these are not production secrets.
+                    # Start PostgreSQL with test-only credentials; these are not production credentials.
                     docker run -d \
                         --name "$DB_CONTAINER" \
                         --network "$NETWORK" \
@@ -75,7 +85,7 @@ pipeline {
                         -e POSTGRES_DB=shopsphere_test_db \
                         postgres:16-alpine
 
-                    # Wait for PostgreSQL to accept connections before running migrations and tests.
+                    # Wait until PostgreSQL is ready to accept connections.
                     READY=0
                     for i in $(seq 1 30); do
                         if docker exec "$DB_CONTAINER" \
@@ -86,35 +96,53 @@ pipeline {
                         sleep 2
                     done
 
-                    # Fail early and print database logs if PostgreSQL never becomes ready.
+                    # Stop the build and show PostgreSQL logs if the database did not start.
                     if [ "$READY" -ne 1 ]; then
                         docker logs "$DB_CONTAINER"
                         exit 1
                     fi
 
-                    # Install backend dependencies, apply migrations, and execute pytest in an isolated container.
+                    # Reuse pip's package download cache across builds to reduce installation time.
+                    PIP_CACHE="$HOME/.cache/shopsphere/pip"
+                    mkdir -p "$PIP_CACHE"
+
+                    # Install dependencies in a temporary virtual environment, then run migrations and tests.
+                    # The virtual environment is temporary; only downloaded packages are kept in the cache.
                     docker run --rm \
-                        --network "$NETWORK" \
-                        -v "$WORKSPACE/backend:/app:ro" \
-                        -w /app \
+                        --user "$(id -u):$(id -g)" \
+                        -e HOME=/tmp \
+                        -e PIP_CACHE_DIR=/tmp/.cache/pip \
                         -e DATABASE_URL="postgresql+psycopg2://shopsphere_user:ci_password@db:5432/shopsphere_test_db" \
                         -e SECRET_KEY="ci-only-test-secret-not-for-production" \
                         -e PYTHONPATH=/app \
                         -e PYTHONDONTWRITEBYTECODE=1 \
+                        -v "$PIP_CACHE:/tmp/.cache/pip" \
+                        -v "$WORKSPACE/backend:/app:ro" \
+                        --network "$NETWORK" \
+                        -w /app \
                         python:3.12-slim \
-                        sh -c "pip install --no-cache-dir -r requirements.txt && alembic upgrade head && pytest -q -p no:cacheprovider"
+                        sh -c '
+                            python -m venv /tmp/venv &&
+                            /tmp/venv/bin/pip install --cache-dir /tmp/.cache/pip -r requirements.txt &&
+                            /tmp/venv/bin/alembic upgrade head &&
+                            /tmp/venv/bin/pytest -q -p no:cacheprovider
+                        '
                 '''
             }
         }
 
-        // Stage 4: Build uniquely tagged backend and frontend images using the current Jenkins build number.
+        // Stage 4: Build backend and frontend images with the Jenkins build number as their immutable tag.
         stage('Docker Build') {
             steps {
                 sh '''
+                    set -eu
+
+                    # Build the backend image.
                     docker build \
                         -t shopsphere-backend:${BUILD_NUMBER} \
                         ./backend
 
+                    # Build the frontend image.
                     docker build \
                         -t shopsphere-frontend:${BUILD_NUMBER} \
                         ./frontend
@@ -122,15 +150,15 @@ pipeline {
             }
         }
 
-        // Stage 5: Generate full vulnerability reports and fail the pipeline for fixable HIGH/CRITICAL findings.
+        // Stage 5: Save full HIGH/CRITICAL reports and fail for fixable HIGH/CRITICAL vulnerabilities.
         stage('Trivy Security Scan') {
             steps {
                 sh '''
-                    # Capture each Trivy exit code explicitly so both images are scanned before the gate is evaluated.
+                    # Capture scan results so both images are scanned before the security gate is evaluated.
                     set +e
 
-                    # Keep a complete HIGH/CRITICAL vulnerability report for the backend image.
-                    echo "Generating Full Backend Security Report..."
+                    # Generate the backend vulnerability report.
+                    echo "Generating Backend Security Report..."
                     trivy image \
                         --scanners vuln \
                         --severity HIGH,CRITICAL \
@@ -140,8 +168,7 @@ pipeline {
                         shopsphere-backend:${BUILD_NUMBER}
                     BACKEND_REPORT_STATUS=$?
 
-                    # Fail the security gate only when HIGH/CRITICAL vulnerabilities have fixes available.
-                    echo "Checking Backend Fixable Vulnerabilities..."
+                    # Check whether the backend has fixable HIGH or CRITICAL vulnerabilities.
                     trivy image \
                         --scanners vuln \
                         --severity HIGH,CRITICAL \
@@ -150,8 +177,8 @@ pipeline {
                         shopsphere-backend:${BUILD_NUMBER}
                     BACKEND_GATE_STATUS=$?
 
-                    # Keep a complete HIGH/CRITICAL vulnerability report for the frontend image.
-                    echo "Generating Full Frontend Security Report..."
+                    # Generate the frontend vulnerability report.
+                    echo "Generating Frontend Security Report..."
                     trivy image \
                         --scanners vuln \
                         --severity HIGH,CRITICAL \
@@ -161,8 +188,7 @@ pipeline {
                         shopsphere-frontend:${BUILD_NUMBER}
                     FRONTEND_REPORT_STATUS=$?
 
-                    # Apply the same fixable HIGH/CRITICAL vulnerability gate to the frontend image.
-                    echo "Checking Frontend Fixable Vulnerabilities..."
+                    # Check whether the frontend has fixable HIGH or CRITICAL vulnerabilities.
                     trivy image \
                         --scanners vuln \
                         --severity HIGH,CRITICAL \
@@ -171,40 +197,35 @@ pipeline {
                         shopsphere-frontend:${BUILD_NUMBER}
                     FRONTEND_GATE_STATUS=$?
 
-                    # Distinguish a report-generation failure from a vulnerability-gate failure.
-                    echo "======================================"
-                    echo "SECURITY SCAN SUMMARY"
-                    echo "======================================"
-
+                    # Fail if a full report could not be generated.
                     if [ "$BACKEND_REPORT_STATUS" -ne 0 ] || [ "$FRONTEND_REPORT_STATUS" -ne 0 ]; then
-                        echo "ERROR: Trivy full report generation failed."
+                        echo "ERROR: Trivy report generation failed."
                         exit 2
                     fi
 
+                    # Fail the pipeline if either image has fixable HIGH or CRITICAL vulnerabilities.
                     if [ "$BACKEND_GATE_STATUS" -ne 0 ] || [ "$FRONTEND_GATE_STATUS" -ne 0 ]; then
-                        echo "SECURITY GATE FAILED!"
-                        echo "Fixable HIGH/CRITICAL vulnerabilities detected or scan error occurred."
+                        echo "SECURITY GATE FAILED: Fixable HIGH/CRITICAL vulnerabilities detected or scan failed."
                         exit 1
                     fi
 
                     echo "SUCCESS: No fixable HIGH/CRITICAL vulnerabilities detected."
+                    exit 0
                 '''
             }
 
             post {
                 always {
-                    // Retain scan reports in Jenkins so they can be reviewed after the build.
-                    archiveArtifacts artifacts: 'trivy-*-full.json',
-                                     fingerprint: true,
-                                     allowEmptyArchive: true
+                    // Keep the full scan reports as Jenkins build artifacts.
+                    archiveArtifacts artifacts: 'trivy-*-full.json', fingerprint: true, allowEmptyArchive: true
                 }
             }
         }
 
-        // Stage 6: Authenticate to ECR Public, tag both local images, and push them to the public registry.
+        // Stage 6: Push both images to Amazon ECR Public.
         stage('Push to ECR Public') {
             steps {
-                // Bind the AWS access key and secret only for the duration of this stage.
+                // Keep AWS credentials available only while this stage is running.
                 withCredentials([
                     usernamePassword(
                         credentialsId: 'aws-ecr-public',
@@ -213,183 +234,94 @@ pipeline {
                     )
                 ]) {
                     sh '''
+                        # Disable command tracing so the temporary ECR password is never printed in the console.
+                        set +x
                         set -eu
 
-                        # Use a temporary Docker config so ECR login credentials are not left on the Jenkins agent.
+                        # Store Docker login data in a temporary directory and remove it when this stage ends.
                         DOCKER_CONFIG=$(mktemp -d)
                         export DOCKER_CONFIG
                         trap 'rm -rf "$DOCKER_CONFIG"' EXIT
 
-                        echo "======================================"
-                        echo "AWS ECR PUBLIC AUTHENTICATION"
-                        echo "======================================"
+                        # Send the ECR password directly to Docker instead of saving it in a shell variable.
+                        "$AWS_CLI" ecr-public get-login-password --region "$AWS_DEFAULT_REGION" \
+                            | "$DOCKER_CLI" login --username AWS --password-stdin public.ecr.aws
 
-                        # Request a short-lived ECR Public password using the AWS credentials bound by Jenkins.
-                        ECR_PASSWORD=$("$AWS_CLI" ecr-public get-login-password \
-                            --region "$AWS_DEFAULT_REGION")
-
-                        # Authenticate Docker to the public ECR registry without printing the password.
-                        printf '%s' "$ECR_PASSWORD" | "$DOCKER_CLI" login \
-                            --username AWS \
-                            --password-stdin public.ecr.aws
-                        unset ECR_PASSWORD
-
-                        # Build the full registry image references using the current build number.
+                        # Create the image names that will be pushed to ECR Public.
                         BACKEND_IMAGE="${ECR_REGISTRY}/${BACKEND_REPOSITORY}:${BUILD_NUMBER}"
                         FRONTEND_IMAGE="${ECR_REGISTRY}/${FRONTEND_REPOSITORY}:${BUILD_NUMBER}"
 
-                        # Add ECR tags to the images built in Stage 4.
-                        echo "Tagging Backend Image..."
-                        "$DOCKER_CLI" tag \
-                            "shopsphere-backend:${BUILD_NUMBER}" \
-                            "$BACKEND_IMAGE"
+                        # Add the ECR registry name to the backend and frontend images.
+                        "$DOCKER_CLI" tag "shopsphere-backend:${BUILD_NUMBER}" "$BACKEND_IMAGE"
+                        "$DOCKER_CLI" tag "shopsphere-frontend:${BUILD_NUMBER}" "$FRONTEND_IMAGE"
 
-                        echo "Tagging Frontend Image..."
-                        "$DOCKER_CLI" tag \
-                            "shopsphere-frontend:${BUILD_NUMBER}" \
-                            "$FRONTEND_IMAGE"
-
-                        # Push both images; a failed push stops the pipeline because shell error checking is enabled.
-                        echo "Pushing Backend Image to ECR Public..."
+                        # Push both images; a failure stops the pipeline.
                         "$DOCKER_CLI" push "$BACKEND_IMAGE"
-
-                        echo "Pushing Frontend Image to ECR Public..."
                         "$DOCKER_CLI" push "$FRONTEND_IMAGE"
 
-                        echo "======================================"
-                        echo "ECR PUBLIC PUSH COMPLETED"
-                        echo "======================================"
-                        echo "Backend: $BACKEND_IMAGE"
-                        echo "Frontend: $FRONTEND_IMAGE"
+                        echo "Images pushed successfully:"
+                        echo "$BACKEND_IMAGE"
+                        echo "$FRONTEND_IMAGE"
                     '''
                 }
             }
         }
 
-        // Stage 7: Update Helm image tags in GitOps only after both image pushes have succeeded.
+        // Stage 7: Update the image tags in the GitOps Helm values file.
         stage('Update GitOps Repository') {
             steps {
-                // Bind the GitHub token only for this stage; the token is never written into the repository URL.
+                // Read the GitHub token from Jenkins Credentials; never store it in the repository.
                 withCredentials([
-                    string(
-                        credentialsId: 'github-gitops-token',
-                        variable: 'GITHUB_TOKEN'
-                    )
+                    string(credentialsId: 'github-gitops-token', variable: 'GITHUB_TOKEN')
                 ]) {
                     sh '''
-                        set -eu
-                        # Disable shell tracing to avoid accidentally exposing credential-related command arguments.
+                        # Hide commands and their arguments while using the GitHub token.
                         set +x
+                        set -eu
 
-                        # Create an isolated temporary directory and remove it even if clone, commit, or push fails.
-                        WORKDIR=$(mktemp -d)
-                        trap 'rm -rf "$WORKDIR"' EXIT
+                        # Create a temporary folder for the GitOps clone and remove it when finished.
+                        WORK_DIR=$(mktemp -d)
+                        trap 'rm -rf "$WORK_DIR"' EXIT
 
-                        # Provide Git credentials through askpass instead of embedding the token in the remote URL.
-                        ASKPASS="$WORKDIR/git-askpass.sh"
-                        cat > "$ASKPASS" <<'ASKPASS_EOF'
+                        # Git asks this small helper for the username and token during HTTPS authentication.
+                        GIT_ASKPASS="$WORK_DIR/askpass.sh"
+                        cat > "$GIT_ASKPASS" <<'ASKPASS_EOF'
 #!/bin/sh
 case "$1" in
-    *Username*) printf '%s\\n' 'malay-ranjan-panigrahi' ;;
-    *Password*) printf '%s\\n' "$GITHUB_TOKEN" ;;
+    *Username*) echo "malay-ranjan-panigrahi" ;;
+    *Password*) echo "$GITHUB_TOKEN" ;;
     *) exit 1 ;;
 esac
 ASKPASS_EOF
-                        chmod 700 "$ASKPASS"
-                        export GIT_ASKPASS="$ASKPASS"
+                        chmod 700 "$GIT_ASKPASS"
+                        export GIT_ASKPASS
                         export GIT_TERMINAL_PROMPT=0
 
-                        # Clone the GitOps repository into the temporary workspace.
-                        git clone --depth 1 "$GITOPS_REPOSITORY" "$WORKDIR/repo"
-                        cd "$WORKDIR/repo"
+                        # Download only the latest GitOps commit to keep cloning quick.
+                        git clone --depth 1 "$GITOPS_REPOSITORY" "$WORK_DIR/repo"
+                        cd "$WORK_DIR/repo"
 
-                        # Update only the Helm values file that controls backend and frontend image tags.
-                        VALUES_FILE="$GITOPS_VALUES_FILE"
-                        python3 - "$VALUES_FILE" "$BUILD_NUMBER" <<'PY'
-import sys
-from pathlib import Path
+                        # Update the backend image tag inside the backend section of values.yaml.
+                        sed -i "/^backend:/,/^frontend:/ s/^    tag:.*/    tag: \\\"${BUILD_NUMBER}\\\"/" "$GITOPS_VALUES_FILE"
 
-values_path = Path(sys.argv[1])
-build_tag = sys.argv[2]
-lines = values_path.read_text().splitlines(keepends=True)
+                        # Update the frontend image tag inside the frontend section of values.yaml.
+                        sed -i "/^frontend:/,/^[^ ]/ s/^    tag:.*/    tag: \\\"${BUILD_NUMBER}\\\"/" "$GITOPS_VALUES_FILE"
 
-# Locate each top-level service section, then find its nested image.tag field.
-for section in ("backend", "frontend"):
-    section_start = next(
-        (index for index, line in enumerate(lines)
-         if line.strip() == section + ":" and line and not line[0].isspace()),
-        None,
-    )
-    if section_start is None:
-        raise SystemExit("Missing top-level service section: " + section)
+                        # Stage only values.yaml so no other files are included in the automated commit.
+                        git add "$GITOPS_VALUES_FILE"
 
-    # Stop at the next non-indented YAML key so another service cannot be modified accidentally.
-    section_end = len(lines)
-    for index in range(section_start + 1, len(lines)):
-        line = lines[index]
-        if line.strip() and line and not line[0].isspace():
-            section_end = index
-            break
-
-    # Find the image mapping within the current service section.
-    image_start = None
-    image_indent = None
-    for index in range(section_start + 1, section_end):
-        line = lines[index]
-        if line.strip() == "image:":
-            image_start = index
-            image_indent = len(line) - len(line.lstrip())
-            break
-    if image_start is None:
-        raise SystemExit("Missing image mapping under service: " + section)
-
-    # Only select tag fields nested under this image mapping.
-    tag_indexes = []
-    for index in range(image_start + 1, section_end):
-        line = lines[index]
-        if not line.strip():
-            continue
-        indent = len(line) - len(line.lstrip())
-        if indent <= image_indent:
-            break
-        if line.lstrip().startswith("tag:"):
-            tag_indexes.append(index)
-
-    if len(tag_indexes) != 1:
-        raise SystemExit(
-            "Expected exactly one image tag under " + section
-            + ", found " + str(len(tag_indexes))
-        )
-
-    # Preserve the existing indentation and whether the file ends this line with a newline.
-    tag_index = tag_indexes[0]
-    indentation = lines[tag_index][:len(lines[tag_index]) - len(lines[tag_index].lstrip())]
-    newline = chr(10) if lines[tag_index].endswith(chr(10)) else ""
-    lines[tag_index] = indentation + 'tag: "' + build_tag + '"' + newline
-
-# Write the updated Helm values file without changing unrelated configuration.
-values_path.write_text("".join(lines))
-PY
-
-                        # Set a dedicated commit identity for automated GitOps updates.
-                        git config user.name "Jenkins CI"
-                        git config user.email "jenkins@users.noreply.github.com"
-
-                        # Stage only values.yaml; do not commit temporary files or generated artifacts.
-                        git add "$VALUES_FILE"
-
-                        # Avoid a failing empty commit if this build's image tags are already present.
+                        # Skip the commit when both image tags already match this build number.
                         if git diff --cached --quiet; then
-                            echo "GitOps values already contain build ${BUILD_NUMBER}; no commit is required."
+                            echo "GitOps image tags are already up to date."
                         else
-                            # Record the image version change so Argo CD can observe it from Git.
+                            # Add a clear commit message and push the updated Helm values to the main branch.
+                            git config user.name "Jenkins CI"
+                            git config user.email "jenkins@users.noreply.github.com"
                             git commit -m "chore(gitops): update ShopSphere images to build ${BUILD_NUMBER}"
-
-                            # Push the commit to the checked-out GitOps branch; Argo CD will reconcile it.
-                            git push origin "HEAD:refs/heads/$(git branch --show-current)"
+                            git push origin HEAD:main
                         fi
 
-                        echo "GitOps repository update stage completed."
+                        echo "GitOps repository update completed."
                     '''
                 }
             }
@@ -398,14 +330,12 @@ PY
 
     post {
         success {
-            // Report success only after tests, scanning, image pushes, and the GitOps update have completed.
+            // Report success only when tests, security scans, ECR pushes, and the GitOps update all pass.
             echo 'ShopSphere CI pipeline completed successfully.'
-            echo 'Container images were pushed to Amazon ECR Public and GitOps image tags were updated.'
         }
-
         failure {
-            // Direct maintainers to the stage log because any failed stage blocks later stages.
-            echo 'ShopSphere CI pipeline failed. Review the failed stage logs.'
+            // Point to the console log for the stage that stopped the build.
+            echo 'ShopSphere CI pipeline failed. Review the failed stage in Console Output.'
         }
     }
 }
