@@ -290,8 +290,8 @@ pipeline {
                         cat > "$ASKPASS" <<'ASKPASS_EOF'
 #!/bin/sh
 case "$1" in
-    *Username*) printf '%s\n' 'x-access-token' ;;
-    *Password*) printf '%s\n' "$GITHUB_TOKEN" ;;
+    *Username*) printf '%s\\n' 'malay-ranjan-panigrahi' ;;
+    *Password*) printf '%s\\n' "$GITHUB_TOKEN" ;;
     *) exit 1 ;;
 esac
 ASKPASS_EOF
@@ -306,7 +306,6 @@ ASKPASS_EOF
                         # Update only the Helm values file that controls backend and frontend image tags.
                         VALUES_FILE="$GITOPS_VALUES_FILE"
                         python3 - "$VALUES_FILE" "$BUILD_NUMBER" <<'PY'
-import re
 import sys
 from pathlib import Path
 
@@ -314,37 +313,61 @@ values_path = Path(sys.argv[1])
 build_tag = sys.argv[2]
 lines = values_path.read_text().splitlines(keepends=True)
 
-# Locate each top-level service section, then update its image.tag without changing other values.
+# Locate each top-level service section, then find its nested image.tag field.
 for section in ("backend", "frontend"):
     section_start = next(
         (index for index, line in enumerate(lines)
-         if re.fullmatch(rf"{section}:\s*", line.rstrip("\n"))),
+         if line.strip() == section + ":" and line and not line[0].isspace()),
         None,
     )
     if section_start is None:
-        raise SystemExit(f"Missing top-level '{section}:' section in {values_path}")
+        raise SystemExit("Missing top-level service section: " + section)
 
-    section_end = next(
-        (index for index in range(section_start + 1, len(lines))
-         if re.match(r"^[A-Za-z0-9_-]+:\s*(?:#.*)?$", line := lines[index].rstrip("\n"))),
-        len(lines),
-    )
+    # Stop at the next non-indented YAML key so another service cannot be modified accidentally.
+    section_end = len(lines)
+    for index in range(section_start + 1, len(lines)):
+        line = lines[index]
+        if line.strip() and line and not line[0].isspace():
+            section_end = index
+            break
 
-    tag_indexes = [
-        index for index in range(section_start + 1, section_end)
-        if re.match(r"^\s+tag:\s*", lines[index])
-    ]
+    # Find the image mapping within the current service section.
+    image_start = None
+    image_indent = None
+    for index in range(section_start + 1, section_end):
+        line = lines[index]
+        if line.strip() == "image:":
+            image_start = index
+            image_indent = len(line) - len(line.lstrip())
+            break
+    if image_start is None:
+        raise SystemExit("Missing image mapping under service: " + section)
+
+    # Only select tag fields nested under this image mapping.
+    tag_indexes = []
+    for index in range(image_start + 1, section_end):
+        line = lines[index]
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip())
+        if indent <= image_indent:
+            break
+        if line.lstrip().startswith("tag:"):
+            tag_indexes.append(index)
+
     if len(tag_indexes) != 1:
         raise SystemExit(
-            f"Expected exactly one image tag under '{section}', found {len(tag_indexes)}"
+            "Expected exactly one image tag under " + section
+            + ", found " + str(len(tag_indexes))
         )
 
+    # Preserve the existing indentation and whether the file ends this line with a newline.
     tag_index = tag_indexes[0]
-    indentation = re.match(r"^(\s*)tag:", lines[tag_index]).group(1)
-    newline = "\n" if lines[tag_index].endswith("\n") else ""
-    lines[tag_index] = f'{indentation}tag: "{build_tag}"{newline}'
+    indentation = lines[tag_index][:len(lines[tag_index]) - len(lines[tag_index].lstrip())]
+    newline = chr(10) if lines[tag_index].endswith(chr(10)) else ""
+    lines[tag_index] = indentation + 'tag: "' + build_tag + '"' + newline
 
-# Write the modified Helm values file back to the temporary Git clone.
+# Write the updated Helm values file without changing unrelated configuration.
 values_path.write_text("".join(lines))
 PY
 
