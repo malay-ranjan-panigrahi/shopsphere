@@ -11,7 +11,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 RUN groupadd --system app && \
-    useradd --system --gid app app
+    useradd --system --uid 10001 --gid app app
 
 COPY requirements.txt .
 
