@@ -1,201 +1,174 @@
-# ShopSphere
+<div align="center">
 
-A full-stack e-commerce application built with **React**, **FastAPI**, and **PostgreSQL**, with a DevOps delivery workflow using **Docker, Jenkins, Kubernetes, Helm, Argo CD, Terraform, Prometheus, and Grafana**.
+# 🛍️ ShopSphere
 
-ShopSphere is designed as a practical end-to-end cloud-native project: application development, containerization, CI automation, infrastructure as code, GitOps-based Kubernetes delivery, and observability configuration are maintained across three Git repositories.
+### Cloud-Native E-Commerce Platform | DevOps • CI/CD • GitOps • Observability
 
-> **Project status:** Application, Jenkins pipeline code, Terraform code, GitOps configuration, and monitoring configuration are maintained in their respective repositories. Prometheus/Grafana deployment and AWS resources should be treated as environment-dependent; pushing configuration to Git does not itself deploy them.
+A full-stack e-commerce application built with **React, FastAPI, and PostgreSQL**, supported by an end-to-end DevOps workflow using **Docker, Jenkins, Kubernetes, Helm, Argo CD, Terraform, Prometheus, and Grafana**.
+
+<p>
+  <img src="https://img.shields.io/badge/React-Frontend-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React">
+  <img src="https://img.shields.io/badge/FastAPI-Backend-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI">
+  <img src="https://img.shields.io/badge/PostgreSQL-Database-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL">
+  <img src="https://img.shields.io/badge/Docker-Containers-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker">
+  <img src="https://img.shields.io/badge/Jenkins-CI-D24939?style=for-the-badge&logo=jenkins&logoColor=white" alt="Jenkins">
+</p>
+<p>
+  <img src="https://img.shields.io/badge/Kubernetes-Orchestration-326CE5?style=for-the-badge&logo=kubernetes&logoColor=white" alt="Kubernetes">
+  <img src="https://img.shields.io/badge/Argo_CD-GitOps-EF7B4D?style=for-the-badge&logo=argo&logoColor=white" alt="Argo CD">
+  <img src="https://img.shields.io/badge/Terraform-IaC-7B42BC?style=for-the-badge&logo=terraform&logoColor=white" alt="Terraform">
+  <img src="https://img.shields.io/badge/Prometheus-Monitoring-E6522C?style=for-the-badge&logo=prometheus&logoColor=white" alt="Prometheus">
+  <img src="https://img.shields.io/badge/Grafana-Dashboards-F46800?style=for-the-badge&logo=grafana&logoColor=white" alt="Grafana">
+</p>
+
+[Application Repository](https://github.com/malay-ranjan-panigrahi/shopsphere) ·
+[Infrastructure Repository](https://github.com/malay-ranjan-panigrahi/shopsphere-infra) ·
+[GitOps Repository](https://github.com/malay-ranjan-panigrahi/shopsphere-gitops)
+
+</div>
 
 ---
 
-## Table of Contents
+## 📚 Table of Contents
 
-- [Project Overview](#project-overview)
-- [Architecture](#architecture)
-- [Technology Stack](#technology-stack)
-- [Application Capabilities](#application-capabilities)
-- [Repositories](#repositories)
-- [Repository Structure](#repository-structure)
-- [Local Development](#local-development)
-- [Docker Compose](#docker-compose)
-- [Database Migrations](#database-migrations)
-- [Testing](#testing)
-- [CI Pipeline with Jenkins](#ci-pipeline-with-jenkins)
-- [Kubernetes and GitOps Delivery](#kubernetes-and-gitops-delivery)
-- [Infrastructure as Code](#infrastructure-as-code)
-- [Monitoring and Observability](#monitoring-and-observability)
-- [Security Practices](#security-practices)
-- [Troubleshooting](#troubleshooting)
-- [Roadmap](#roadmap)
+- [🔎 Overview](#-overview)
+- [🏗️ Architecture](#️-architecture)
+- [✨ Application Capabilities](#-application-capabilities)
+- [🧰 Technology Stack](#-technology-stack)
+- [🗂️ Repository Organization](#️-repository-organization)
+- [🚀 Quick Start](#-quick-start)
+- [🐳 Docker Compose](#-docker-compose)
+- [🧪 Database and Testing](#-database-and-testing)
+- [⚙️ CI Pipeline — Jenkins](#️-ci-pipeline--jenkins)
+- [☸️ Kubernetes and GitOps](#️-kubernetes-and-gitops)
+- [🏗️ Infrastructure as Code](#️-infrastructure-as-code)
+- [📊 Monitoring and Observability](#-monitoring-and-observability)
+- [🔐 Security Practices](#-security-practices)
+- [🛠️ Troubleshooting](#️-troubleshooting)
+- [🧭 Roadmap](#-roadmap)
+- [👤 Maintainer](#-maintainer)
 
 ---
 
-## Project Overview
+## 🔎 Overview
 
-ShopSphere provides an e-commerce application with a React-based user interface, a Python FastAPI backend, and PostgreSQL persistence.
+**ShopSphere is more than an e-commerce application.** It is a hands-on project for bringing application development and DevOps practices together in one delivery workflow.
 
-The application repository contains the frontend and backend source code, Docker build definitions, Docker Compose configuration, and Jenkins pipeline.
+The application uses a React frontend, a FastAPI backend, and PostgreSQL for persistence. The surrounding platform demonstrates how source code, container images, infrastructure definitions, Kubernetes manifests, and monitoring configuration can be managed through separate but connected repositories.
 
-The supporting repositories separate infrastructure provisioning from Kubernetes application delivery:
+| Engineering focus         | How ShopSphere addresses it                                                |
+| :------------------------ | :------------------------------------------------------------------------- |
+| Application delivery      | React frontend and FastAPI backend packaged as Docker images               |
+| Repeatable environments   | Docker Compose for local multi-container development                       |
+| Continuous integration    | Jenkins pipeline for linting, backend tests, image builds, and Trivy scans |
+| Infrastructure automation | Terraform code maintained separately from application code                 |
+| Kubernetes delivery       | Helm charts and Kubernetes resources stored in Git                         |
+| GitOps                    | Argo CD reconciles the cluster with the GitOps repository                  |
+| Observability             | Prometheus and Grafana configuration for cluster and workload metrics      |
 
-1. **Application repository** — application source code and CI pipeline.
-2. **Infrastructure repository** — Terraform modules and environment configuration for AWS infrastructure.
-3. **GitOps repository** — Helm-based Kubernetes configuration and Argo CD Application definitions, including monitoring resources.
+> [!NOTE]
+> This repository documents the application and its delivery design. Committing configuration to Git does not, by itself, provision AWS resources or deploy monitoring components. Those actions depend on the target environment and its credentials.
 
-This separation keeps application changes, infrastructure changes, and deployment configuration independently version-controlled.
+---
 
-## Architecture
+## 🏗️ Architecture
 
-### Application architecture
+### 1. Application architecture
 
-```text
-                         User
-                          |
-                          v
-                    Web Browser
-                          |
-                          v
-                React Frontend (Vite)
-                          |
-                          v
-                  Nginx Web Server
-                  / reverse proxy
-                          |
-                          v
-                  FastAPI Backend
-                          |
-                          v
-                    PostgreSQL
+```mermaid
+flowchart TD
+    U[User / Browser] --> FE[React Frontend]
+    FE --> N[Nginx Web Server / Reverse Proxy]
+    N --> API[FastAPI Backend]
+    API --> DB[(PostgreSQL 16)]
 ```
 
-Nginx serves the built React frontend and reverse-proxies API requests to the FastAPI backend. The backend uses PostgreSQL for persistent application data.
+Nginx serves the built React application and reverse-proxies API requests to FastAPI. The backend uses PostgreSQL for persistent application data.
 
-### DevOps delivery architecture
+### 2. CI/CD and GitOps workflow
 
-```text
-                 Developer
-                     |
-                     v
-             Application GitHub Repo
-                     |
-                     v
-               Jenkins Pipeline
-                     |
-          +----------+-----------+
-          |          |           |
-          v          v           v
-      Frontend    Backend     Trivy
-        Lint       Tests      Scan
-          |          |           |
-          +----------+-----------+
-                     |
-                     v
-              Docker Image Build
-                     |
-                     v
-             Container Registry
-                     |
-                     v
-           Update GitOps Helm Values
-                     |
-                     v
-             GitOps GitHub Repo
-                     |
-                     v
-                  Argo CD
-                     |
-                     v
-             Kubernetes Cluster
+```mermaid
+flowchart TD
+    DEV[Developer] --> APP[ShopSphere GitHub Repository]
+    APP --> J[Jenkins Pipeline]
+    J --> L[Frontend Lint]
+    J --> T[Backend Tests]
+    L --> B[Docker Image Build]
+    T --> B
+    B --> S[Trivy Image Scan]
+    S --> REG[Amazon ECR Public]
+    REG --> V[Update Image Tags in GitOps Repository]
+    V --> ARGO[Argo CD]
+    ARGO --> K8S[Kubernetes Cluster]
 ```
 
-The Jenkinsfile currently defines an Amazon ECR Public image-push stage and updates the image tags in the GitOps Helm values file. Running that part of the pipeline requires the configured registry repositories and Jenkins credentials to exist.
+The Jenkinsfile defines the ECR push and GitOps update stages. Those stages require the configured registry repositories and Jenkins credentials to be available.
 
-### Infrastructure and monitoring relationship
+### 3. Infrastructure and observability
 
-```text
-       Infrastructure GitHub Repo
-                  |
-                  v
-               Terraform
-                  |
-                  v
-          AWS Infrastructure
-
-       GitOps GitHub Repository
-                  |
-          +-------+--------+
-          |                |
-          v                v
-    ShopSphere Helm    Monitoring
-       Release          Resources
-          |                |
-          v                v
-      Kubernetes       Prometheus
-                           |
-                           v
-                        Grafana
+```mermaid
+flowchart LR
+    TF[shopsphere-infra<br/>Terraform] --> AWS[AWS Infrastructure]
+    GO[shopsphere-gitops<br/>Helm + Argo CD] --> K8S[Kubernetes Cluster]
+    GO --> MON[Monitoring Resources]
+    K8S --> PROM[Prometheus]
+    PROM --> GRAF[Grafana Dashboards]
 ```
 
-The monitoring configuration uses the Prometheus Community `kube-prometheus-stack` Helm chart and a Grafana dashboard provisioned through a Kubernetes ConfigMap.
+---
+
+## ✨ Application Capabilities
+
+The backend is organized into application domains including:
+
+- 🔐 User authentication and account management
+- 🛍️ Product catalogue
+- 🛒 Shopping cart
+- 📦 Orders and order items
+- 💳 Payment-related functionality
+- 🔔 Notifications
+
+Automated backend tests cover authentication, cart, health, notifications, orders, payments, and products.
+
+> Payment gateway integrations and external notification delivery require the corresponding provider configuration. The presence of application modules does not imply that a live third-party provider is configured.
 
 ---
 
-## Technology Stack
+## 🧰 Technology Stack
 
-| Area                       | Technologies                                       |
-| -------------------------- | -------------------------------------------------- |
-| Frontend                   | React, Vite, React Router, Axios                   |
-| Web server / reverse proxy | Nginx                                              |
-| Backend                    | Python, FastAPI                                    |
-| ORM and migrations         | SQLAlchemy, Alembic                                |
-| Authentication             | JWT                                                |
-| Database                   | PostgreSQL 16                                      |
-| Containerization           | Docker, Docker Compose                             |
-| CI pipeline                | Jenkins                                            |
-| Code and image security    | Trivy                                              |
-| Container registry         | Amazon ECR Public (configured in Jenkins pipeline) |
-| Infrastructure as Code     | Terraform                                          |
-| Container orchestration    | Kubernetes                                         |
-| Kubernetes packaging       | Helm                                               |
-| GitOps continuous delivery | Argo CD                                            |
-| Monitoring                 | Prometheus                                         |
-| Dashboards                 | Grafana                                            |
-| Source control             | Git, GitHub                                        |
-
----
-
-## Application Capabilities
-
-The backend source is organized around the following application domains:
-
-- User authentication and account management
-- Product catalogue
-- Shopping cart
-- Orders and order items
-- Payment-related functionality
-- Notifications
-
-The backend includes automated tests for authentication, cart, health, notifications, orders, payments, and products.
-
-> Payment gateway integrations and external notification delivery depend on their corresponding environment configuration and provider setup. The presence of application modules does not imply that a live third-party provider is configured.
+| Layer                  | Tools and technologies                        |
+| :--------------------- | :-------------------------------------------- |
+| Frontend               | React, Vite, React Router, Axios              |
+| Web server             | Nginx                                         |
+| Backend                | Python, FastAPI                               |
+| ORM and migrations     | SQLAlchemy, Alembic                           |
+| Authentication         | JWT                                           |
+| Database               | PostgreSQL 16                                 |
+| Containers             | Docker, Docker Compose                        |
+| CI                     | Jenkins                                       |
+| Image security         | Trivy                                         |
+| Container registry     | Amazon ECR Public (configured in Jenkinsfile) |
+| Infrastructure as Code | Terraform                                     |
+| Orchestration          | Kubernetes                                    |
+| Packaging              | Helm                                          |
+| GitOps                 | Argo CD                                       |
+| Metrics                | Prometheus                                    |
+| Visualization          | Grafana                                       |
+| Version control        | Git, GitHub                                   |
 
 ---
 
-## Repositories
+## 🗂️ Repository Organization
 
-ShopSphere is maintained across three repositories:
+ShopSphere is maintained across three Git repositories to keep application code, infrastructure, and deployment configuration separate.
 
-| Repository                | Responsibility                                                                             | Link                                                                             |
-| ------------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| ShopSphere                | Frontend, backend, Docker configuration, Jenkins pipeline                                  | [shopsphere](https://github.com/malay-ranjan-panigrahi/shopsphere)               |
-| ShopSphere Infrastructure | Terraform infrastructure code                                                              | [shopsphere-infra](https://github.com/malay-ranjan-panigrahi/shopsphere-infra)   |
-| ShopSphere GitOps         | Helm charts, Kubernetes delivery configuration, Argo CD applications, monitoring resources | [shopsphere-gitops](https://github.com/malay-ranjan-panigrahi/shopsphere-gitops) |
+| Repository                                                                       | Responsibility                                                                |
+| :------------------------------------------------------------------------------- | :---------------------------------------------------------------------------- |
+| [shopsphere](https://github.com/malay-ranjan-panigrahi/shopsphere)               | Frontend, backend, Docker configuration, Jenkins pipeline, main documentation |
+| [shopsphere-infra](https://github.com/malay-ranjan-panigrahi/shopsphere-infra)   | Terraform modules and AWS infrastructure configuration                        |
+| [shopsphere-gitops](https://github.com/malay-ranjan-panigrahi/shopsphere-gitops) | Helm chart, Kubernetes resources, Argo CD Applications, monitoring resources  |
 
----
-
-## Repository Structure
-
-The application repository is organized as follows:
+### Application repository structure
 
 ```text
 shopsphere/
@@ -228,316 +201,269 @@ shopsphere/
 └── README.md
 ```
 
-The Terraform and GitOps configurations are maintained in their own repositories rather than duplicated in this application repository.
-
 ---
 
-## Local Development
+## 🚀 Quick Start
 
 ### Prerequisites
 
-Install the following tools:
+Install:
 
 - Git
 - Docker Engine
 - Docker Compose plugin
 
-For development directly on the host, also install:
+For development outside containers, also install a Python version compatible with the backend dependencies and Node.js/npm compatible with the frontend project.
 
-- Python compatible with the backend dependencies
-- Node.js and npm compatible with the frontend project
-
-### 1. Clone the application repository
+### Step 1 — Clone the repository
 
 ```bash
 git clone https://github.com/malay-ranjan-panigrahi/shopsphere.git
 cd shopsphere
 ```
 
-### 2. Configure environment variables
-
-Create the root environment file:
+### Step 2 — Configure environment variables
 
 ```bash
 cp .env.example .env
-```
-
-Create the backend environment file:
-
-```bash
 cp backend/.env.example backend/.env
 ```
 
-Review both files and set the values required by the application. Use a strong, unique `SECRET_KEY` for JWT signing and configure database connection values consistently with the Docker Compose setup.
+Edit both files and provide the values required by your environment. Set a strong, unique `SECRET_KEY` in `backend/.env` and ensure the database connection values match the Docker Compose configuration.
 
-**Do not commit `.env` files or real credentials.** The example files should contain placeholders, not secrets.
+> [!IMPORTANT]
+> Never commit `.env` files, database passwords, JWT secrets, AWS credentials, or GitHub tokens. Keep real credentials outside source control.
 
-### 3. Start the application
-
-Build the images and start the services:
+### Step 3 — Start the application
 
 ```bash
 docker compose up -d --build
 ```
 
-### 4. Check service status
+### Step 4 — Check running services
 
 ```bash
 docker compose ps
 ```
 
-### 5. Access the application
+### Step 5 — Open the application
 
-The current Docker Compose port mappings expose the services on localhost:
+| Component                       | Local URL                              |
+| :------------------------------ | :------------------------------------- |
+| Frontend                        | http://localhost:5173                  |
+| Backend health (through Nginx)  | http://localhost:5173/health           |
+| Database health (through Nginx) | http://localhost:5173/health/db        |
+| Products API (through Nginx)    | http://localhost:5173/api/v1/products/ |
+| FastAPI Swagger documentation   | http://localhost:8000/docs             |
 
-| Component                                       | Local address                          |
-| ----------------------------------------------- | -------------------------------------- |
-| Frontend                                        | http://localhost:5173                  |
-| Backend API through frontend Nginx proxy        | http://localhost:5173                  |
-| Backend health endpoint through frontend proxy  | http://localhost:5173/health           |
-| Database health endpoint through frontend proxy | http://localhost:5173/health/db        |
-| Products API through frontend proxy             | http://localhost:5173/api/v1/products/ |
-| FastAPI interactive API documentation           | http://localhost:8000/docs             |
-
-The backend and PostgreSQL host ports are bound to `127.0.0.1` in the supplied Compose configuration.
+The supplied Compose file binds the backend and PostgreSQL host ports to `127.0.0.1`.
 
 ---
 
-## Docker Compose
+## 🐳 Docker Compose
 
-Docker Compose defines three application services:
+Docker Compose defines three services:
 
-| Service    | Container             | Purpose                           |
-| ---------- | --------------------- | --------------------------------- |
+| Service    | Container name        | Responsibility                    |
+| :--------- | :-------------------- | :-------------------------------- |
 | `db`       | `shopsphere-postgres` | PostgreSQL 16 database            |
-| `backend`  | `shopsphere-backend`  | FastAPI application               |
+| `backend`  | `shopsphere-backend`  | FastAPI API service               |
 | `frontend` | `shopsphere-frontend` | React application served by Nginx |
 
-The backend waits for the database health check, and the frontend waits for the backend health check. PostgreSQL data is stored in the external Docker volume `shopsphere_postgres_data`.
+The backend waits for the database health check, and the frontend waits for the backend health check.
 
-> The external volume must already exist before starting the Compose project. Docker Compose will not create an external volume automatically.
-
-If the volume has not been created on a new machine, create it before starting the stack:
+PostgreSQL data is stored in the external Docker volume `shopsphere_postgres_data`. Because it is declared as an external volume, it must exist before the stack starts on a new machine:
 
 ```bash
 docker volume create shopsphere_postgres_data
 ```
 
-### Useful commands
-
-Start services:
+### Common commands
 
 ```bash
+# Start services
 docker compose up -d
-```
 
-Stop and remove containers and the Compose network:
-
-```bash
+# Stop containers and remove the Compose network
 docker compose down
-```
 
-View service status:
-
-```bash
+# Show service status
 docker compose ps
-```
 
-Follow logs from all services:
-
-```bash
+# Follow logs from all services
 docker compose logs -f
-```
 
-Follow logs for an individual service:
-
-```bash
+# Follow logs for one service
 docker compose logs -f backend
 docker compose logs -f frontend
 docker compose logs -f db
-```
 
-Rebuild and restart:
-
-```bash
+# Rebuild images and start services
 docker compose up -d --build
 ```
 
-The named PostgreSQL volume is persistent and is not removed by the standard `docker compose down` command.
+The PostgreSQL volume is persistent and is not removed by the standard `docker compose down` command.
 
 ---
 
-## Database Migrations
+## 🧪 Database and Testing
 
-Alembic manages database schema migrations.
+### Database migrations
 
-Apply all migrations up to the latest revision:
+Alembic manages database schema changes.
 
 ```bash
+# Apply migrations
 docker compose exec backend alembic upgrade head
-```
 
-Check the current migration revision:
-
-```bash
+# Show current revision
 docker compose exec backend alembic current
-```
 
-Review migration history:
-
-```bash
+# Show migration history
 docker compose exec backend alembic history
 ```
 
----
+### Backend tests
 
-## Testing
-
-The backend test suite uses `pytest`.
-
-Run backend tests inside the running backend container:
+Run the backend test suite inside the running backend container:
 
 ```bash
 docker compose exec backend pytest
 ```
 
-The Jenkins pipeline also creates an isolated, temporary PostgreSQL database for backend migrations and tests. This keeps CI test data separate from the application's persistent development database.
+The Jenkins pipeline uses a separate temporary PostgreSQL database for CI migrations and tests. This isolates CI test data from the persistent development database.
 
 ---
 
-## CI Pipeline with Jenkins
+## ⚙️ CI Pipeline — Jenkins
 
-The Jenkins pipeline is defined in:
+The pipeline definition is located at:
 
 ```text
 jenkins/Jenkinsfile
 ```
 
-The current pipeline contains these stages:
+### Pipeline stages
 
-| Stage                    | Purpose                                                                           |
-| ------------------------ | --------------------------------------------------------------------------------- |
-| Checkout                 | Checks out the application source                                                 |
-| Frontend Lint            | Installs frontend dependencies and runs ESLint                                    |
-| Backend Tests            | Starts temporary PostgreSQL, applies Alembic migrations, and runs pytest          |
-| Docker Build             | Builds backend and frontend Docker images                                         |
-| Trivy Security Scan      | Scans both images for HIGH and CRITICAL vulnerabilities and archives JSON reports |
-| Push to ECR Public       | Authenticates to Amazon ECR Public and pushes both images                         |
-| Update GitOps Repository | Updates backend and frontend image tags in the GitOps Helm values file            |
+|  #  | Stage                    | What it does                                                                      |
+| :-: | :----------------------- | :-------------------------------------------------------------------------------- |
+|  1  | Checkout                 | Checks out application source code                                                |
+|  2  | Frontend Lint            | Installs frontend dependencies and runs ESLint                                    |
+|  3  | Backend Tests            | Starts temporary PostgreSQL, applies Alembic migrations, and runs pytest          |
+|  4  | Docker Build             | Builds backend and frontend images                                                |
+|  5  | Trivy Security Scan      | Scans both images for HIGH and CRITICAL vulnerabilities and archives JSON reports |
+|  6  | Push to ECR Public       | Authenticates and pushes both images to Amazon ECR Public                         |
+|  7  | Update GitOps Repository | Updates backend and frontend image tags in Helm values                            |
 
-### Pipeline prerequisites
+### Jenkins agent requirements
 
-The Jenkins agent must have access to the tools used by the pipeline, including:
+The Jenkins agent must have access to:
 
 - Docker
 - Git
 - AWS CLI
 - Trivy
 
-The pipeline also expects Jenkins credentials with these IDs:
+The pipeline expects these Jenkins credential IDs:
 
-| Jenkins credential ID | Purpose                                                  |
-| --------------------- | -------------------------------------------------------- |
-| `aws-ecr-public`      | AWS credentials used by the ECR Public push stage        |
-| `github-gitops-token` | GitHub token used to push the updated GitOps Helm values |
+| Credential ID         | Purpose                                           |
+| :-------------------- | :------------------------------------------------ |
+| `aws-ecr-public`      | AWS credentials for the ECR Public push stage     |
+| `github-gitops-token` | GitHub token used to update the GitOps repository |
 
-The ECR push stage requires the configured ECR Public repositories to exist and be accessible. If those repositories or credentials are not available, that stage and the subsequent image-tag update workflow cannot complete successfully. Do not treat the pipeline as fully operational in an environment where these dependencies have not been provisioned.
+> [!WARNING]
+> The ECR stage requires the registry repositories referenced in the Jenkinsfile to exist and be accessible. If the repositories or credentials are unavailable, the image-push stage and the subsequent GitOps image-tag update cannot complete. Configuration in the Jenkinsfile alone does not create those repositories.
 
 ---
 
-## Kubernetes and GitOps Delivery
+## ☸️ Kubernetes and GitOps
 
-Kubernetes application delivery configuration is maintained in the separate GitOps repository.
+Kubernetes delivery configuration is maintained in the [shopsphere-gitops repository](https://github.com/malay-ranjan-panigrahi/shopsphere-gitops).
 
-**GitOps repository:** [shopsphere-gitops](https://github.com/malay-ranjan-panigrahi/shopsphere-gitops)
-
-The repository contains:
+It contains:
 
 - ShopSphere Helm chart and values
 - Kubernetes workload and service templates
 - Argo CD Application definitions
-- Monitoring Argo CD Application definition
+- Prometheus/Grafana monitoring Application configuration
 - Grafana dashboard ConfigMap
 
-### Delivery flow
+### GitOps deployment sequence
 
-1. A developer pushes application changes to the ShopSphere repository.
-2. Jenkins checks out the source and runs frontend linting and backend tests.
-3. Jenkins builds the backend and frontend container images.
+1. A developer pushes application source changes to GitHub.
+2. Jenkins checks out the source and runs linting and backend tests.
+3. Jenkins builds backend and frontend container images.
 4. Trivy scans the images.
-5. When the registry stage is configured and succeeds, Jenkins pushes the images to ECR Public.
-6. Jenkins updates the image tags in the ShopSphere Helm values file in the GitOps repository.
-7. Argo CD detects the GitOps repository change and reconciles the Kubernetes application to the declared configuration.
+5. When registry access is configured and the push succeeds, Jenkins publishes the images to ECR Public.
+6. Jenkins updates image tags in the GitOps Helm values file.
+7. Argo CD detects the Git change and reconciles the Kubernetes cluster with the declared configuration.
 
-Argo CD is configured to use automated synchronization with pruning and self-healing for the ShopSphere application. Kubernetes deployment configuration remains version-controlled in Git.
+The ShopSphere Argo CD Application is configured for automated synchronization, pruning, and self-healing.
 
-> A GitOps configuration commit does not guarantee a successful deployment. The target cluster, Argo CD, image registry access, image availability, and required secrets must be configured and healthy.
-
----
-
-## Infrastructure as Code
-
-AWS infrastructure code is maintained separately:
-
-**Infrastructure repository:** [shopsphere-infra](https://github.com/malay-ranjan-panigrahi/shopsphere-infra)
-
-Terraform is used to define and manage infrastructure as code. The repository contains reusable infrastructure modules and environment-specific configuration.
-
-Keep infrastructure state and secret-bearing variable files out of source control. Follow the infrastructure repository's README for backend configuration, initialization, planning, and apply procedures.
-
-This application README intentionally does not provide Terraform apply commands because infrastructure provisioning is managed independently and should be performed only after reviewing the target environment and plan.
+> A GitOps commit is a desired-state change, not proof of a successful rollout. A working target cluster, Argo CD, image availability, registry access, and required Kubernetes secrets are also necessary.
 
 ---
 
-## Monitoring and Observability
+## 🏗️ Infrastructure as Code
 
-Monitoring configuration is maintained in the GitOps repository.
+AWS infrastructure code is maintained separately in the [shopsphere-infra repository](https://github.com/malay-ranjan-panigrahi/shopsphere-infra).
 
-The monitoring stack is based on:
+Terraform is used to define infrastructure as code through reusable modules and environment-specific configuration.
+
+Infrastructure provisioning is intentionally kept separate from application delivery. Review the infrastructure repository's documentation and Terraform plan before applying any changes to an AWS environment.
+
+Terraform state and sensitive variable files must remain outside source control.
+
+---
+
+## 📊 Monitoring and Observability
+
+Monitoring configuration is stored in the GitOps repository and uses:
 
 - **Prometheus** — metrics collection and storage
 - **Grafana** — dashboards and visualization
-- **kube-prometheus-stack** — Helm chart used to package the Kubernetes monitoring components
-- **Grafana dashboard ConfigMap** — dashboard definition provisioned through Kubernetes labels and the Grafana dashboard sidecar
+- **kube-prometheus-stack** — Helm chart for Kubernetes monitoring components
+- **Grafana dashboard ConfigMap** — dashboard definition discovered by the Grafana dashboard sidecar
 
-The committed ShopSphere dashboard configuration includes panels intended to display:
+### Dashboard panels
 
-- Cluster CPU usage
-- Cluster memory usage
-- Pod CPU usage
-- Pod memory usage
-- Pod container restart counts
-- Running pod count
+The committed ShopSphere dashboard configuration includes panels intended to show:
 
-The monitoring Argo CD Application references the Prometheus Community Helm chart. A separate Argo CD Application manages the dashboard ConfigMap resources.
+| Panel          | Purpose                                 |
+| :------------- | :-------------------------------------- |
+| Cluster CPU    | CPU usage across the cluster            |
+| Cluster memory | Memory usage across the cluster         |
+| Pod CPU        | CPU usage grouped by pod                |
+| Pod memory     | Memory usage grouped by pod             |
+| Pod restarts   | Container restart counts grouped by pod |
+| Running pods   | Number of pods in Running phase         |
 
-### Important monitoring notes
+### Deployment prerequisites and scope
 
-- Monitoring YAML files being present in Git does not mean the monitoring stack has been installed in a cluster.
-- The Grafana admin credential is referenced through a Kubernetes Secret named `grafana-admin-credentials`; create that Secret securely in the target cluster before deploying the monitoring application.
-- The dashboard panels depend on the corresponding Kubernetes and node metrics being available.
-- The current backend source does not include an explicitly configured FastAPI Prometheus instrumentation endpoint. Therefore, the committed dashboard configuration should be understood as Kubernetes/cluster/pod monitoring, not complete application-level HTTP metrics monitoring.
+- Committing monitoring YAML does not install Prometheus or Grafana in a cluster.
+- Grafana configuration references a Kubernetes Secret named `grafana-admin-credentials`. Create it securely in the target cluster before deploying the monitoring application.
+- Dashboard panels require the relevant Kubernetes and node metrics to be available.
+- The current backend source does not contain an explicitly configured FastAPI Prometheus instrumentation endpoint. The committed dashboard is therefore focused on cluster and Kubernetes workload metrics, not full application-level HTTP metrics.
 
 ---
 
-## Security Practices
+## 🔐 Security Practices
 
 - Keep `.env` files out of Git.
 - Never commit database passwords, JWT signing keys, AWS credentials, or GitHub tokens.
-- Use Jenkins Credentials for pipeline secrets.
+- Store CI/CD secrets in Jenkins Credentials.
 - Use Kubernetes Secrets or an appropriate external secret-management solution for cluster credentials.
 - Review Trivy findings before publishing container images.
 - Keep Terraform state and sensitive variable files out of source control.
-- Use least-privilege IAM permissions for AWS and CI/CD access.
-- Review infrastructure plans before applying changes.
+- Apply least-privilege IAM permissions to AWS and CI/CD identities.
+- Review Terraform plans before applying infrastructure changes.
 
 ---
 
-## Troubleshooting
+## 🛠️ Troubleshooting
 
-### A container is not healthy
-
-Inspect service status and logs:
+<details>
+<summary><strong>Container is unhealthy or not starting</strong></summary>
 
 ```bash
 docker compose ps
@@ -546,18 +472,24 @@ docker compose logs --tail=100 frontend
 docker compose logs --tail=100 db
 ```
 
-### Database connection fails
+</details>
 
-Confirm that the database service is healthy and that the configured database name, username, password, and connection URL match the Compose environment.
+<details>
+<summary><strong>Database connection fails</strong></summary>
+
+Confirm that PostgreSQL is healthy and that the database name, username, password, and connection URL match the Compose environment.
 
 ```bash
 docker compose ps db
 docker compose logs --tail=100 db
 ```
 
-### Frontend cannot reach the API
+</details>
 
-Check the Nginx reverse-proxy configuration in `frontend/nginx.conf` and confirm that the backend container is healthy.
+<details>
+<summary><strong>Frontend cannot reach the API</strong></summary>
+
+Review `frontend/nginx.conf` and confirm that the backend container is healthy.
 
 ```bash
 docker compose ps
@@ -565,44 +497,52 @@ docker compose logs --tail=100 backend
 docker compose logs --tail=100 frontend
 ```
 
-### Alembic migration fails
+</details>
 
-Inspect the backend logs and verify the database connection configuration before retrying the migration.
+<details>
+<summary><strong>Alembic migration fails</strong></summary>
+
+Check the backend logs and database connection settings.
 
 ```bash
 docker compose logs --tail=100 backend
 docker compose exec backend alembic current
 ```
 
-### Jenkins cannot push images or update GitOps
+</details>
 
-Check the Jenkins console output, credential IDs, registry repository availability, AWS permissions, and GitHub token permissions. The ECR repositories referenced by the Jenkinsfile must exist before the image-push stage can succeed.
+<details>
+<summary><strong>Jenkins cannot push images or update GitOps</strong></summary>
 
----
+Review the Jenkins console output, credential IDs, registry repository availability, AWS permissions, and GitHub token permissions. The ECR repositories referenced by the Jenkinsfile must exist before the image-push stage can succeed.
 
-## Roadmap
-
-Potential future improvements include:
-
-- Application-level Prometheus instrumentation and HTTP request metrics
-- Alerting rules and notification integrations
-- Centralized application logging
-- Automated image vulnerability and dependency reporting
-- Secure secret management for Kubernetes workloads
-- Further CI/CD hardening and deployment verification
+</details>
 
 ---
 
-## Maintainer
+## 🧭 Roadmap
+
+- [ ] Add application-level Prometheus instrumentation and HTTP request metrics
+- [ ] Add alerting rules and notification integrations
+- [ ] Introduce centralized application logging
+- [ ] Improve automated image and dependency security reporting
+- [ ] Integrate secure secret management for Kubernetes workloads
+- [ ] Further harden CI/CD and add deployment verification
+
+---
+
+## 👤 Maintainer
+
+<div align="center">
 
 **Malay Ranjan Panigrahi**
 
-- GitHub: [malay-ranjan-panigrahi](https://github.com/malay-ranjan-panigrahi)
-- Project: [ShopSphere](https://github.com/malay-ranjan-panigrahi/shopsphere)
+[GitHub Profile](https://github.com/malay-ranjan-panigrahi) ·
+[ShopSphere Repository](https://github.com/malay-ranjan-panigrahi/shopsphere)
 
----
+<br>
 
-<p align="center">
-  <strong>ShopSphere</strong><br>
-  Full-Stack Development • DevOps Automation • GitOps • Cloud Infrastructure
-</p>
+**ShopSphere**  
+_Full-Stack Engineering · DevOps Automation · GitOps · Cloud Infrastructure_
+
+</div>
